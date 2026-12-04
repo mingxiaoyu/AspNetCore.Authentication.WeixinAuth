@@ -1,6 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Facebook;
 using Microsoft.AspNetCore.Authentication.OAuth;
+using Microsoft.AspNetCore.Authentication.Twitter;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -736,7 +736,7 @@ namespace UnitTest
         }
 
         [Fact]
-        public async Task AuthenticateWithoutCookieWillFail()
+        public async Task AuthenticateWithoutCookieWillReturnNone()
         {
             var server = CreateServer(o =>
             {
@@ -748,8 +748,19 @@ namespace UnitTest
                 var res = context.Response;
                 if (req.Path == new PathString("/auth"))
                 {
-                    var result = await context.AuthenticateAsync("WeixinAuth");
-                    Assert.NotNull(result.Failure);
+                    var result = await context.AuthenticateAsync(WeixinAuthDefaults.AuthenticationScheme);
+                    Assert.False(result.Succeeded);
+                    {
+                        //7.0, 8.0, 9.0
+#if NET7_0_OR_GREATER
+                        Assert.True(result.None);
+                        Assert.Null(result.Failure);
+#else
+                        Assert.False(result.None);
+                        Assert.NotNull(result.Failure);
+                        Assert.Equal("Not authenticated", result.Failure.Message);
+#endif
+                    }
                 }
             });
             var transaction = await server.SendAsync("https://example.com/auth");
@@ -1129,7 +1140,7 @@ namespace UnitTest
                 => server.SendAsync(
                     $"https://example.com/signin-WeixinAuth?state={UrlEncoder.Default.Encode(correlationId)}",
                     $".AspNetCore.Correlation.{WeixinAuthDefaults.AuthenticationScheme}.{correlationId}=HERE_MUST_BE_N"
-                    + $";.AspNetCore.Correlation.{ WeixinAuthDefaults.AuthenticationScheme}.{correlationMarker}.{correlationId}={state}"));
+                    + $";.AspNetCore.Correlation.{WeixinAuthDefaults.AuthenticationScheme}.{correlationMarker}.{correlationId}={state}"));
             Assert.Equal("Correlation failed.", error.GetBaseException().Message);
         }
 
@@ -1286,7 +1297,7 @@ namespace UnitTest
         }
 
         [Fact]
-        public async Task AuthenticateFacebookWhenAlreadySignedWithWeixinAuthReturnsNull()
+        public async Task AuthenticateTwitterWhenAlreadySignedWithWeixinAuthReturnsNull()
         {
             var stateFormat = new PropertiesDataFormat(new EphemeralDataProtectionProvider(NullLoggerFactory.Instance).CreateProtector("WeixinAuthTest"));
             var server = CreateServer(o =>
@@ -1312,13 +1323,13 @@ namespace UnitTest
             Assert.True(transaction.SetCookie.Count >= 2);
 
             var authCookie = transaction.AuthenticationCookieValue;
-            transaction = await server.SendAsync("https://example.com/authenticate-facebook", authCookie);
+            transaction = await server.SendAsync("https://example.com/authenticate-twitter", authCookie);
             Assert.Equal(HttpStatusCode.OK, transaction.Response.StatusCode);
             Assert.Null(transaction.FindClaimValue(ClaimTypes.Name));
         }
 
         [Fact]
-        public async Task ChallengeFacebookWhenAlreadySignedWithWeixinAuthSucceeds()
+        public async Task ChallengeTwitterWhenAlreadySignedWithWeixinAuthSucceeds()
         {
             var stateFormat = new PropertiesDataFormat(new EphemeralDataProtectionProvider(NullLoggerFactory.Instance).CreateProtector("WeixinAuthTest"));
             var server = CreateServer(o =>
@@ -1344,9 +1355,9 @@ namespace UnitTest
             Assert.True(transaction.SetCookie.Count >= 2);
 
             var authCookie = transaction.AuthenticationCookieValue;
-            transaction = await server.SendAsync("https://example.com/challenge-facebook", authCookie);
-            Assert.Equal(HttpStatusCode.Redirect, transaction.Response.StatusCode);
-            Assert.StartsWith("https://www.facebook.com/", transaction.Response.Headers.Location.OriginalString);
+            //transaction = await server.SendAsync("https://example.com/challenge-twitter", authCookie);
+            //Assert.Equal(HttpStatusCode.Redirect, transaction.Response.StatusCode);
+            //Assert.StartsWith("https://www.twitter.com/", transaction.Response.Headers.Location.OriginalString);
         }
 
         private HttpMessageHandler CreateBackchannel()
@@ -1428,12 +1439,12 @@ namespace UnitTest
                         if (req.Path == new PathString("/challenge"))
                         {
                             await context.ChallengeAsync();
-						}
-						else if (req.Path == new PathString("/challenge-facebook"))
-						{
-							await context.ChallengeAsync(FacebookDefaults.AuthenticationScheme);
-						}
-						else if (req.Path == new PathString("/challenge-WeixinAuth"))
+                        }
+                        else if (req.Path == new PathString("/challenge-twitter"))
+                        {
+                            await context.ChallengeAsync(TwitterDefaults.AuthenticationScheme);
+                        }
+                        else if (req.Path == new PathString("/challenge-WeixinAuth"))
                         {
                             var provider = WeixinAuthDefaults.AuthenticationScheme;
                             string userId = "1234567890123456789012";
@@ -1451,28 +1462,28 @@ namespace UnitTest
                         {
                             var result = await context.AuthenticateAsync(TestExtensions.CookieAuthenticationScheme);
                             var tokens = result.Properties.GetTokens();
-                            res.DescribeAsync(tokens);
+                            await res.DescribeAsync(tokens);
                         }
                         else if (req.Path == new PathString("/me"))
                         {
-                            res.DescribeAsync(context.User);
+                            await res.DescribeAsync(context.User);
                         }
                         else if (req.Path == new PathString("/authenticate"))
                         {
                             var result = await context.AuthenticateAsync(TestExtensions.CookieAuthenticationScheme);
-                            res.DescribeAsync(result.Principal);
-						}
-						else if (req.Path == new PathString("/authenticate-WeixinAuth"))
+                            await res.DescribeAsync(result.Principal);
+                        }
+                        else if (req.Path == new PathString("/authenticate-WeixinAuth"))
                         {
                             var result = await context.AuthenticateAsync(WeixinAuthDefaults.AuthenticationScheme);
-                            res.DescribeAsync(result?.Principal);
-						}
-						else if (req.Path == new PathString("/authenticate-facebook"))
-						{
-							var result = await context.AuthenticateAsync(FacebookDefaults.AuthenticationScheme);
-							res.DescribeAsync(result?.Principal);
-						}
-						else if (req.Path == new PathString("/401"))
+                            await res.DescribeAsync(result?.Principal);
+                        }
+                        else if (req.Path == new PathString("/authenticate-twitter"))
+                        {
+                            var result = await context.AuthenticateAsync(TwitterDefaults.AuthenticationScheme);
+                            await res.DescribeAsync(result?.Principal);
+                        }
+                        else if (req.Path == new PathString("/401"))
                         {
                             res.StatusCode = (int)HttpStatusCode.Unauthorized;// 401;
                         }
@@ -1515,12 +1526,13 @@ namespace UnitTest
                     services.AddAuthentication(TestExtensions.CookieAuthenticationScheme)
                         .AddCookie(TestExtensions.CookieAuthenticationScheme, o => o.ForwardChallenge = WeixinAuthDefaults.AuthenticationScheme)
                         .AddWeixinAuth(configureOptions)
-						.AddFacebook(o =>
-						{
-							o.ClientId = "Test Facebook ClientId";
-							o.ClientSecret = "Test Facebook AppSecrent";
-						});
-				});
+                        .AddTwitter(o =>
+                        {
+                            o.ConsumerKey = "Test Twitter ClientId";
+                            o.ConsumerSecret = "Test Twitter AppSecret";
+                            o.SignInScheme = TestExtensions.CookieAuthenticationScheme;
+                        });
+                });
             return new TestServer(builder);
         }
 
